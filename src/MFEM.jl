@@ -48,10 +48,32 @@ include("callbacks.jl")
 include("arrays.jl")
 isparallel() && include("parallel.jl")
 
+# mfem::real_t is a double unless MFEM was built with MFEM_PRECISION=SINGLE, and
+# nothing else ties the C++ scalar type to the Julia one: the coefficient
+# callbacks in callbacks.jl are typed on real_t. Check it when the wrapper
+# loads, so a single-precision build fails here instead of reinterpreting float
+# data as Float64 at the first callback.
+function _wrapper_uses_real_t()
+    for m in methods(Vector)
+        for p in m.sig.parameters
+            p isa DataType || continue
+            p <: Ptr || continue
+            eltype(p) <: AbstractFloat || continue
+            return eltype(p) === real_t
+        end
+    end
+    return true  # no pointer argument to compare against
+end
+
 function __init__()
     if isparallel() && MPIPreferences.abi != "MPICH"
         error("The parallel MFEM.jl wrapper is built against the MPICH ABI, but MPI.jl is configured for $(MPIPreferences.abi).")
     end
+    _wrapper_uses_real_t() || error("""
+        libjlmfem was built against a single-precision MFEM: mfem::real_t is not
+        Float64. The coefficient callbacks in callbacks.jl are typed on real_t,
+        so this combination would read float data as Float64 instead of failing.
+        Rebuild MFEM with MFEM_PRECISION=DOUBLE, or change real_t to match.""")
 end
 
 end
