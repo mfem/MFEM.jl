@@ -10,10 +10,6 @@ const variant = @load_preference("variant", "seq")
 const jlmfem_prefix = @load_preference("jlmfem_prefix", "")
 const libjlmfem = joinpath(jlmfem_prefix, "lib", "libjlmfem.$dlext")
 
-isfile(libjlmfem) || error("""
-    libjlmfem not found at "$libjlmfem".
-    Build it with `julia --project=jlmfem jlmfem/build.jl`, which also sets the preferences of MFEM.jl.""")
-
 """
     MFEM.isparallel()
 
@@ -27,7 +23,16 @@ module LibMFEM
     using CxxWrap
     import ..libjlmfem
     @wrapmodule(() -> libjlmfem)
-    __init__() = @initcxx
+
+    # Top-level code runs at precompile time, so a check there is baked into the
+    # cache and stops firing once the package is precompiled. This one runs on
+    # every load, before the wrapper is opened.
+    function __init__()
+        isfile(libjlmfem) || error("""
+            libjlmfem not found at "$libjlmfem".
+            Build it with `julia --project=jlmfem jlmfem/build.jl`, which also sets the preferences of MFEM.jl.""")
+        @initcxx
+    end
 end
 
 # Expose mfem::X and jlmfem::X as MFEM.X, unless X clashes with another name.
