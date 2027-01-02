@@ -29,7 +29,6 @@ class JuliaFunctionCoefficient : public mfem::Coefficient
    using Callback = mfem::real_t (*)(void *, const mfem::real_t *, int, mfem::real_t);
    Callback f;
    void *ctx;
-   mfem::Vector x;
 
 public:
    JuliaFunctionCoefficient(void *f, void *ctx) : f(reinterpret_cast<Callback>(f)), ctx(ctx) {}
@@ -37,8 +36,12 @@ public:
    mfem::real_t Eval(mfem::ElementTransformation &T,
                      const mfem::IntegrationPoint &ip) override
    {
-      T.Transform(ip, x);
-      return f(ctx, x.GetData(), x.Size(), GetTime());
+      // The point lives on the stack, as in mfem::FunctionCoefficient, so one
+      // coefficient can be evaluated from several threads.
+      mfem::real_t x[3];
+      mfem::Vector transip(x, 3);
+      T.Transform(ip, transip);
+      return f(ctx, transip.GetData(), transip.Size(), GetTime());
    }
 };
 
@@ -47,7 +50,6 @@ class JuliaVectorFunctionCoefficient : public mfem::VectorCoefficient
    using Callback = void (*)(void *, mfem::real_t *, int, const mfem::real_t *, int, mfem::real_t);
    Callback f;
    void *ctx;
-   mfem::Vector x;
 
 public:
    JuliaVectorFunctionCoefficient(int vdim, void *f, void *ctx)
@@ -56,9 +58,11 @@ public:
    void Eval(mfem::Vector &V, mfem::ElementTransformation &T,
              const mfem::IntegrationPoint &ip) override
    {
-      T.Transform(ip, x);
+      mfem::real_t x[3];
+      mfem::Vector transip(x, 3);
+      T.Transform(ip, transip);
       V.SetSize(vdim);
-      f(ctx, V.GetData(), vdim, x.GetData(), x.Size(), GetTime());
+      f(ctx, V.GetData(), vdim, transip.GetData(), transip.Size(), GetTime());
    }
 };
 
